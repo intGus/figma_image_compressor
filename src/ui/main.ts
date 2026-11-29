@@ -23,6 +23,14 @@ const maxWidthEl = $<HTMLInputElement>('maxWidth');
 const qInput = $<HTMLInputElement>('quality');
 const rInput = $<HTMLInputElement>('qualityRange');
 const zipNameEl = $<HTMLInputElement>('zipName');
+const qualityRow = $<HTMLElement>('qualityRow');
+const advancedEl = $<HTMLDetailsElement>('advanced');
+const advancedSummaryEl = $<HTMLElement>('advancedSummary');
+/** Elements shown only for some formats, from their data-formats="JPEG WEBP …" attribute. */
+const formatScoped = Array.from(document.querySelectorAll<HTMLElement>('[data-formats]')).map((el) => ({
+  el,
+  formats: (el.dataset.formats ?? '').split(/\s+/),
+}));
 const reloadBtn = $<HTMLButtonElement>('reload');
 const exportBtn = $<HTMLButtonElement>('export');
 const compressBtn = $<HTMLButtonElement>('compress');
@@ -90,6 +98,8 @@ function applySettings(s: Settings) {
   maxWidthEl.value = s.maxWidth ? String(s.maxWidth) : '';
   zipNameEl.value = s.zipName;
   updateControls();
+  // Open Advanced when it holds something other than the defaults, so it isn't forgotten.
+  advancedEl.open = advancedChanges(s).length > 0;
 }
 
 let saveTimer: number | undefined;
@@ -98,31 +108,34 @@ function saveSettingsSoon() {
   saveTimer = window.setTimeout(() => postToCode({ type: 'save-settings', settings: readSettings() }), 300);
 }
 
-function setEnabled(ctrl: HTMLInputElement | HTMLSelectElement, enabled: boolean) {
-  ctrl.disabled = !enabled;
-  const label = ctrl.previousElementSibling?.tagName === 'LABEL' ? ctrl.previousElementSibling : null;
-  ctrl.classList.toggle('disabled-ctrl', !enabled);
-  label?.classList.toggle('disabled-ctrl', !enabled);
+/** Short labels for the Advanced settings that differ from the defaults and apply to the chosen format. */
+function advancedChanges(s: Settings): string[] {
+  const d = DEFAULT_SETTINGS;
+  const out: string[] = [];
+  if (s.maxWidth) out.push(`Max ${s.maxWidth} px`);
+  if (s.format === 'JPEG') {
+    if (s.chroma !== d.chroma) out.push('4:4:4');
+    if (s.jpegBackground !== d.jpegBackground) out.push(`Background ${s.jpegBackground}`);
+  }
+  if (s.format === 'PNG') {
+    if (s.quantColors > 0) out.push(`${s.quantColors} colours`);
+    if (s.oxipng !== d.oxipng) out.push('Oxipng off');
+  }
+  if (s.zipName !== d.zipName) out.push(s.zipName);
+  return out;
 }
 
 function updateControls() {
   const fmt = fmtEl.value;
-  const isJpeg = fmt === 'JPEG';
-  const isWebp = fmt === 'WEBP';
-  const isAvif = fmt === 'AVIF';
-  const isPng = fmt === 'PNG';
-  const isPngOpt = fmt === 'PNG-lossless-oxipng';
-  const qualityRelevant = isJpeg || ((isWebp || isAvif) && !losslessEl.checked);
+  // Show only the options that apply to the selected format.
+  for (const { el, formats } of formatScoped) el.hidden = !formats.includes(fmt);
 
-  setEnabled(qInput, qualityRelevant);
-  setEnabled(rInput, qualityRelevant);
-  setEnabled(chromaEl, isJpeg);
-  setEnabled(jpegBgEl, isJpeg);
-  setEnabled(losslessEl, isWebp || isAvif);
-  setEnabled(quantColorsEl, isPng);
-  setEnabled(oxipngEl, isPng || isPngOpt);
+  const qualityRelevant = fmt === 'JPEG' || ((fmt === 'WEBP' || fmt === 'AVIF') && !losslessEl.checked);
+  qInput.disabled = rInput.disabled = !qualityRelevant;
+  qualityRow.classList.toggle('disabled-ctrl', !qualityRelevant);
 
-  alphaNoteEl.hidden = !(isJpeg && items.some((it) => it.result?.hasAlpha));
+  advancedSummaryEl.textContent = advancedChanges(readSettings()).join(' · ');
+  alphaNoteEl.hidden = !(fmt === 'JPEG' && items.some((it) => it.result?.hasAlpha));
 }
 
 // Any setting change: remember it, then recompress after a short pause.
@@ -135,7 +148,7 @@ rInput.addEventListener('input', () => { qInput.value = rInput.value; onSettingC
 qInput.addEventListener('input', () => { rInput.value = qInput.value; onSettingChanged(); });
 for (const el of [fmtEl, losslessEl, chromaEl, oxipngEl]) el.addEventListener('change', onSettingChanged);
 for (const el of [quantColorsEl, jpegBgEl, maxWidthEl]) el.addEventListener('input', onSettingChanged);
-zipNameEl.addEventListener('input', saveSettingsSoon);
+zipNameEl.addEventListener('input', () => { saveSettingsSoon(); updateControls(); });
 
 // ---------- Compression ----------
 

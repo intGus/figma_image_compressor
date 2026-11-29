@@ -6,7 +6,7 @@ import { sanitizeSettings } from './shared/settings';
 
 const SETTINGS_KEY = 'settings';
 
-figma.showUI(__html__, { width: 560, height: 640 });
+figma.showUI(__html__, { width: 560, height: 600, themeColors: true });
 
 function post(msg: ToUi) {
   figma.ui.postMessage(msg);
